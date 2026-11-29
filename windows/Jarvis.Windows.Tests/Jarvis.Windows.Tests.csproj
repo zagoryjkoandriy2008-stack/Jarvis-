@@ -31,5 +31,6 @@
     <Compile Include="../Jarvis.Windows/Core/SignedDeviceLocalPolicy.cs" Link="Core/SignedDeviceLocalPolicy.cs" />
     <Compile Include="../Jarvis.Windows/Core/DevicePairingService.cs" Link="Core/DevicePairingService.cs" />
     <Compile Include="../Jarvis.Windows/Core/AiClient.cs" Link="Core/AiClient.cs" />
+    <Compile Include="../Jarvis.Windows/Core/LocalOpenJarvisClient.cs" Link="Core/LocalOpenJarvisClient.cs" />
   </ItemGroup>
 </Project>
