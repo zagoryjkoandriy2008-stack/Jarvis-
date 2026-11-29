@@ -18,7 +18,10 @@ public sealed class LocalOpenJarvisClient : IDisposable {
     private readonly bool _ownsClient;
 
     public LocalOpenJarvisClient() {
-        _http=new HttpClient {Timeout=TimeSpan.FromSeconds(90)};
+        _http=new HttpClient(new HttpClientHandler {
+            AllowAutoRedirect=false,
+            UseProxy=false
+        }) {Timeout=TimeSpan.FromSeconds(90)};
         _ownsClient=true;
     }
     // For isolated tests. URLs remain fixed and cannot be redirected by callers.
