@@ -1,5 +1,9 @@
 using Jarvis.Windows.Core;
 using System.Diagnostics;
+using System.Net;
+using System.Net.Http;
+using System.Text;
+using System.Text.Json;
 
 var assertions=0;
 void Check(bool expected,string description) {
@@ -493,4 +497,91 @@ try {
     Check(backups.Length==1 && File.ReadAllText(backups[0])=="{not-json",
         "invalid audit preserved for manual recovery without overwriting");
 } finally {Directory.Delete(auditDir,true);}
+// Local OpenJarvis is an opt-in, text-only integration. Mock only: no
+// network, no cloud token, no installer, no desktop control in these tests.
+using(var mock=new LocalJarvisMockHandler())
+using(var http=new HttpClient(mock))
+using(var local=new LocalOpenJarvisClient(http)) {
+    Check(LocalOpenJarvisClient.Endpoint=="http://127.0.0.1:8000",
+        "OpenJarvis must stay on fixed IPv4 loopback");
+    var model=await local.ProbeModelAsync();
+    Check(model=="qwen3:4b","OpenJarvis discovers installed local model");
+    var answer=await local.AskAsync("Привіт!");
+    Check(answer=="Вітаю, локально!","OpenJarvis parses offline completion");
+    Check(mock.RequestPaths.SequenceEqual(new[]{
+        "/health","/v1/models","/health","/v1/models","/v1/chat/completions"
+    }),"OpenJarvis uses only documented localhost endpoints");
+    Check(mock.NoExternalRequests,"No OpenJarvis calls go to remote hosts");
+    Check(mock.LastChatPayload!=null,"A chat payload was sent");
+    using var chat=JsonDocument.Parse(mock.LastChatPayload!);
+    Check(chat.RootElement.GetProperty("stream").ValueKind==JsonValueKind.False,
+        "Local chat is bounded non-streaming");
+    Check(chat.RootElement.GetProperty("tools").GetArrayLength()==0,
+        "Local text path never grants model tools");
+    Check(chat.RootElement.GetProperty("model").GetString()=="qwen3:4b",
+        "Selected local model sent in chat");
+    Check(chat.RootElement.GetProperty("messages")[1].GetProperty("content").GetString()=="Привіт!",
+        "Only user text (no screen, finance or secrets) goes to local model");
+    foreach(var forbidden in new[]{"Bearer","WorkerUrl","screenshot","\"token\":","image/jpeg"})
+        Check(!mock.LastChatPayload!.Contains(forbidden,StringComparison.OrdinalIgnoreCase),
+            "Local payload must not contain "+forbidden);
+    mock.EmptyModels=true;
+    try {
+        await local.ProbeModelAsync();
+        throw new Exception("Empty local model list accepted");
+    }catch(InvalidOperationException) {assertions++;}
+    mock.EmptyModels=false;
+    mock.FailHealth=true;
+    try {
+        await local.AskAsync("test");
+        throw new Exception("Failed localhost health silently fell back to cloud");
+    }catch(InvalidOperationException) {assertions++;}
+    mock.FailHealth=false;
+    mock.ReturnToolCall=true;
+    try {
+        await local.AskAsync("test");
+        throw new Exception("Tool invocation was treated as a text answer");
+    }catch(InvalidOperationException) {assertions++;}
+    try {
+        await local.AskAsync(new string('X',4001));
+        throw new Exception("Overlong prompt accepted");
+    }catch(ArgumentException) {assertions++;}
+}
 Console.WriteLine($"PASS JARVIS Windows pure contracts: {assertions} assertions.");
+
+sealed class LocalJarvisMockHandler : HttpMessageHandler {
+    public bool NoExternalRequests {get;private set;}=true;
+    public List<string> RequestPaths {get;}=new();
+    public string? LastChatPayload {get;private set;}
+    public bool FailHealth,EmptyModels,ReturnToolCall;
+    protected override async Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request,CancellationToken cancellationToken) {
+        var uri=request.RequestUri!;
+        if(uri.Scheme!="http"||uri.Host!="127.0.0.1"||uri.Port!=8000) {
+            NoExternalRequests=false;
+            throw new InvalidOperationException("Non-loopback request blocked");
+        }
+        if(request.Headers.Authorization!=null)
+            throw new InvalidOperationException("No Worker token must be sent to OpenJarvis");
+        RequestPaths.Add(uri.AbsolutePath);
+        if(uri.AbsolutePath=="/health") {
+            if(FailHealth)return Reply(HttpStatusCode.ServiceUnavailable,
+                "{\"detail\":\"unhealthy\"}");
+            return Reply(HttpStatusCode.OK,"{\"status\":\"ok\"}");
+        }
+        if(uri.AbsolutePath=="/v1/models")
+            return Reply(HttpStatusCode.OK,EmptyModels?
+                "{\"data\":[]}":
+                "{\"data\":[{\"id\":\"qwen3:4b\"}]}");
+        if(uri.AbsolutePath=="/v1/chat/completions") {
+            if(request.Method!=HttpMethod.Post)throw new Exception("Expected POST");
+            LastChatPayload=await request.Content!.ReadAsStringAsync(cancellationToken);
+            return Reply(HttpStatusCode.OK,ReturnToolCall?
+                "{\"choices\":[{\"message\":{\"content\":\"\",\"tool_calls\":[{\"type\":\"function\"}]}}]}":
+                "{\"choices\":[{\"message\":{\"content\":\"Вітаю, локально!\",\"tool_calls\":null}}]}");
+        }
+        throw new Exception("Unexpected endpoint "+uri.AbsolutePath);
+    }
+    private static HttpResponseMessage Reply(HttpStatusCode code,string body)=>
+        new(code) {Content=new StringContent(body,Encoding.UTF8,"application/json")};
+}

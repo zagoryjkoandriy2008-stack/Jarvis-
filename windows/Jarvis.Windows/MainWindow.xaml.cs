@@ -42,6 +42,7 @@ public partial class MainWindow : Window {
     }
 
     private readonly AiClient _ai=new();
+    private readonly LocalOpenJarvisClient _localAi=new();
     private readonly WindowsFileExchange _fileExchange=new();
     private readonly DevicePairingService _pairing;
     private Guid _pairingRequestId;
@@ -217,6 +218,7 @@ public partial class MainWindow : Window {
                 MessageBoxImage.Warning);
         }
         WorkerUrl.Text=_state.Settings.WorkerUrl;
+        UseLocalOpenJarvis.IsChecked=_state.Settings.UseLocalOpenJarvis;
         SpeakReplies.IsChecked=_state.Settings.SpeakReplies;
         StayOnTop.IsChecked=_state.Settings.OnTop;
         EnableDeviceRelay.IsChecked=_state.Settings.EnableDeviceRelay;
@@ -417,6 +419,7 @@ public partial class MainWindow : Window {
         _relay?.Dispose();
         _screenPublisher.Dispose();
         _ai.Dispose();
+        _localAi.Dispose();
         _fileExchange.Dispose();
         _pairing.Dispose();
         _lifetime.Dispose();
@@ -763,13 +766,21 @@ public partial class MainWindow : Window {
                 WindowsActions.TypeIntoForeground(command.Argument);
                 Reply("Текст введено в активне вікно.",false);break;
             case CommandKind.Ai:
+                var mode=(AiMode.SelectedItem as ComboBoxItem)?.Content?.ToString()??"chat";
+                if(_state.Settings.UseLocalOpenJarvis) {
+                    if(mode!="chat")
+                        throw new InvalidOperationException(
+                            "Локальний OpenJarvis у цій версії підтримує лише chat. "+
+                            "Для web, analysis або image вимкни локальний режим у Налаштуваннях.");
+                    Status("OpenJarvis відповідає локально на ПК…");
+                    Reply(await _localAi.AskAsync(command.Argument,token));break;
+                }
                 if(string.IsNullOrWhiteSpace(_state.Settings.WorkerUrl))
                     throw new InvalidOperationException("Підключи Cloudflare AI Worker у Налаштуваннях.");
                 var tokenText=_store.ReadWorkerToken();
                 if(string.IsNullOrEmpty(tokenText))
                     throw new InvalidOperationException("Немає захищеного коду доступу до Worker.");
-                var mode=(AiMode.SelectedItem as ComboBoxItem)?.Content?.ToString()??"chat";
-                Status("JARVIS думає…");
+                Status("JARVIS думає через Cloudflare Worker…");
                 var response=await _ai.AskAsync(_state.Settings.WorkerUrl,tokenText,
                     command.Argument,mode,token);
                 Reply(response);break;
@@ -954,6 +965,7 @@ public partial class MainWindow : Window {
                 throw new InvalidOperationException("Адреса ШІ має бути HTTPS із /chat без параметрів.");
             if(WorkerToken.Password.Length>0)_store.SaveWorkerToken(WorkerToken.Password);
             _state.Settings.WorkerUrl=url;
+            _state.Settings.UseLocalOpenJarvis=UseLocalOpenJarvis.IsChecked==true;
             _state.Settings.SpeakReplies=SpeakReplies.IsChecked==true;
             _state.Settings.OnTop=StayOnTop.IsChecked==true;
             if(EnableScreenShare.IsChecked==true && EnableDeviceRelay.IsChecked!=true)
@@ -995,7 +1007,9 @@ public partial class MainWindow : Window {
             else _floating?.Hide();
             WorkerToken.Clear();
             _ai.ClearHistory();
-            Status("Параметри збережено. Код Worker захищений DPAPI.");
+            Status(_state.Settings.UseLocalOpenJarvis
+                ?"Параметри збережено. Текстовий ШІ: OpenJarvis лише на цьому ПК."
+                :"Параметри збережено. Хмарний Worker; токен захищений DPAPI.");
         }catch(Exception ex){Reply("Налаштування: "+ex.Message,false);}
     }
     private async void TestAiButton_Click(object sender,RoutedEventArgs e) {

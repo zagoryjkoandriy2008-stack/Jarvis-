@@ -7,6 +7,8 @@ namespace Jarvis.Windows.Core;
 
 public sealed class JarvisSettings {
     public string WorkerUrl { get; set; } = "";
+    // Explicit opt-in; legacy Cloudflare mode remains the default.
+    public bool UseLocalOpenJarvis { get; set; } = false;
     public string VoiceName { get; set; } = "";
     public string RecognizerCulture { get; set; } = "";
     public bool SpeakReplies { get; set; } = true;
