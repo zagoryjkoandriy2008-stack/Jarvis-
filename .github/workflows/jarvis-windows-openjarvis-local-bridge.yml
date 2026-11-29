@@ -1,0 +1,70 @@
+name: JARVIS Windows local OpenJarvis bridge (DLL/tests only)
+on:
+  push:
+    branches: [feature/windows-openjarvis-local-bridge-20261129]
+    paths:
+      - '.github/workflows/jarvis-windows-openjarvis-local-bridge.yml'
+      - 'windows/Jarvis.Windows/**'
+      - 'windows/Jarvis.Windows.Tests/**'
+      - 'windows/Jarvis.Windows.CompileCheck/**'
+  pull_request:
+    branches: [feature/jarvis-android-apk-0.1.49-20261126]
+    paths:
+      - '.github/workflows/jarvis-windows-openjarvis-local-bridge.yml'
+      - 'windows/Jarvis.Windows/**'
+      - 'windows/Jarvis.Windows.Tests/**'
+      - 'windows/Jarvis.Windows.CompileCheck/**'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  pure-contracts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: Compile command + offline OpenJarvis mock contracts (no apphost)
+        shell: bash
+        run: |
+          dotnet build windows/Jarvis.Windows.Tests/Jarvis.Windows.Tests.csproj \
+            --configuration Release -p:UseAppHost=false
+          test ! -e windows/Jarvis.Windows.Tests/bin/Release/net8.0/Jarvis.Windows.Tests.exe
+      - name: Run pure contract tests without local models, network or EXE
+        shell: bash
+        run: |
+          dotnet windows/Jarvis.Windows.Tests/bin/Release/net8.0/Jarvis.Windows.Tests.dll
+  wpf-compile:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: Validate XAML and local AI permission/default contract
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          [xml]$ui=Get-Content windows/Jarvis.Windows/MainWindow.xaml -Raw
+          $main=Get-Content windows/Jarvis.Windows/MainWindow.xaml.cs -Raw
+          $state=Get-Content windows/Jarvis.Windows/Core/LocalState.cs -Raw
+          $local=Get-Content windows/Jarvis.Windows/Core/LocalOpenJarvisClient.cs -Raw
+          if(-not $ui.Window) { throw 'Invalid MainWindow XAML' }
+          if(-not $ui.OuterXml.Contains('x:Name="UseLocalOpenJarvis"')) { throw 'Missing UI opt-in' }
+          if(-not $state.Contains('UseLocalOpenJarvis { get; set; } = false;')) { throw 'Local AI not opt-in by default' }
+          if(-not $main.Contains('_localAi.AskAsync(command.Argument,token)')) { throw 'Local AI not routed from chat' }
+          if(-not $local.Contains('AllowAutoRedirect=false')) { throw 'Local HTTP redirect guard missing' }
+          if(-not $local.Contains('UseProxy=false')) { throw 'Local proxy guard missing' }
+          if(-not $local.Contains('http://127.0.0.1:8000')) { throw 'Local HTTP loopback not fixed' }
+      - name: Compile all WPF C# + XAML to library ONLY (never EXE)
+        shell: pwsh
+        run: |
+          dotnet build windows/Jarvis.Windows.CompileCheck/Jarvis.Windows.CompileCheck.csproj \
+            --configuration Release -p:UseAppHost=false -p:GenerateRuntimeConfigurationFiles=false
+          if($LASTEXITCODE -ne 0) { throw 'WPF compile failed' }
+          $root='windows/Jarvis.Windows.CompileCheck/bin/Release/net8.0-windows'
+          if(Test-Path "$root/Jarvis.Windows.exe") { throw 'EXE must not be produced' }
+          if(-not (Test-Path "$root/Jarvis.Windows.dll")) { throw 'Expected WPF DLL is missing' }
