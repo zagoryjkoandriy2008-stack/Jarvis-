@@ -307,6 +307,15 @@
       <TabItem Header="⚙ Налаштування">
         <ScrollViewer VerticalScrollBarVisibility="Auto">
           <StackPanel Margin="14" Width="680" HorizontalAlignment="Left">
+            <TextBlock Text="Локальний ШІ — OpenJarvis на цьому ПК"
+                       FontWeight="Bold" Margin="0,4,0,8"/>
+            <CheckBox x:Name="UseLocalOpenJarvis"
+                      Content="Використовувати OpenJarvis для текстового ШІ (офлайн)"
+                      Margin="0,4,0,5"
+                      ToolTip="Опційно. Лише текстові запити до 127.0.0.1:8000; без автоматичного переходу в хмару."/>
+            <TextBlock Text="Спочатку самостійно запусти OpenJarvis із локальною моделлю: jarvis serve --host 127.0.0.1 --port 8000 --agent simple. Це не встановлює сторонні компоненти й не відкриває порти для мережі. Режими web, image, analysis залишаються окремими хмарними функціями; у локальному режимі вони не виконуються."
+                       Foreground="#A1B3D0" TextWrapping="Wrap"
+                       Margin="8,0,0,12"/>
             <TextBlock Text="Cloudflare JARVIS AI Worker — той самий сервер, що й на телефоні" FontWeight="Bold" Margin="0,0,0,8"/>
             <TextBlock Text="HTTPS /chat (не вводь тут OpenAI API-ключ)" Foreground="#A1B3D0"/>
             <TextBox x:Name="WorkerUrl" Margin="0,5,0,12"/>
