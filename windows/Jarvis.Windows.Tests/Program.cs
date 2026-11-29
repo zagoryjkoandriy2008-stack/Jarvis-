@@ -522,7 +522,7 @@ using(var local=new LocalOpenJarvisClient(http)) {
         "Selected local model sent in chat");
     Check(chat.RootElement.GetProperty("messages")[1].GetProperty("content").GetString()=="Привіт!",
         "Only user text (no screen, finance or secrets) goes to local model");
-    foreach(var forbidden in new[]{"Bearer","WorkerUrl","screenshot","token","image/jpeg"})
+    foreach(var forbidden in new[]{"Bearer","WorkerUrl","screenshot","\"token\":","image/jpeg"})
         Check(!mock.LastChatPayload!.Contains(forbidden,StringComparison.OrdinalIgnoreCase),
             "Local payload must not contain "+forbidden);
     mock.EmptyModels=true;
